@@ -1,0 +1,18 @@
+{
+  "name": "node-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PoC UI entry service (BFF). Root of the trace; always samples.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node --require ./tracing.js index.js"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.52.1",
+    "@opentelemetry/instrumentation-http": "^0.52.1",
+    "@opentelemetry/sdk-node": "^0.52.1",
+    "@opentelemetry/sdk-trace-base": "^1.25.1",
+    "express": "^4.19.2"
+  }
+}

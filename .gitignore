@@ -1,0 +1,16 @@
+# Node
+node-service/node_modules/
+npm-debug.log*
+
+# Java / Maven
+java-service/target/
+
+# Go build output (keep go.mod and go.sum)
+go-service/go-service
+
+# IDE
+.idea/
+*.iml
+
+# OS
+.DS_Store

@@ -1,0 +1,32 @@
+# Minimal single-binary (monolithic) Tempo configuration for the PoC.
+# Stores trace blocks on the local filesystem inside the container (ephemeral).
+server:
+  http_listen_port: 3200
+
+# Accept traces over OTLP (gRPC on 4317, HTTP on 4318) directly from the SDKs.
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+ingester:
+  max_block_duration: 5m
+
+compactor:
+  compaction:
+    block_retention: 1h   # short retention; this is only a PoC
+
+storage:
+  trace:
+    backend: local
+    local:
+      path: /var/tempo/blocks
+    wal:
+      path: /var/tempo/wal
+
+usage_report:
+  reporting_enabled: false

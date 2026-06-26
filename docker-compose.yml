@@ -1,0 +1,89 @@
+services:
+  # ---- Tracing backend + UI ----------------------------------------------
+  tempo:
+    image: grafana/tempo:2.5.0
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml
+    ports:
+      - "3200:3200"   # Tempo query API
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_FEATURE_TOGGLES_ENABLE=traceqlEditor
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - "3000:3000"
+    depends_on:
+      - tempo
+
+  # ---- Application services ----------------------------------------------
+  # go-service: a downstream leaf. Only samples when it INHERITS a sampled
+  # parent (parentbased_always_off => never originates a sampled trace).
+  go-service:
+    build: ./go-service
+    environment:
+      - OTEL_SERVICE_NAME=go-service
+      - OTEL_TRACES_SAMPLER=parentbased_always_off
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
+      - PORT=8082
+    ports:
+      - "8082:8082"
+    depends_on:
+      - tempo
+
+  # java-service: a middle hop. Same sampling rule as go-service.
+  # When called by node (sampled parent) it inherits "sampled".
+  # When called directly (it is the root) it never samples.
+  java-service:
+    build: ./java-service
+    environment:
+      - OTEL_SERVICE_NAME=java-service
+      - OTEL_TRACES_SAMPLER=parentbased_always_off
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317
+      - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+      - OTEL_METRICS_EXPORTER=none
+      - OTEL_LOGS_EXPORTER=none
+      - OTEL_BSP_SCHEDULE_DELAY=1000
+      # Limit the Java agent to HTTP-only spans: turn every instrumentation off
+      # by default, then re-enable only the HTTP ones — inbound server span
+      # (servlet + tomcat) with route naming (spring-webmvc), and the outbound
+      # client span (http-url-connection, used by RestTemplate's default factory).
+      # Manual spans created via the OTel API are NOT affected and still export.
+      - OTEL_INSTRUMENTATION_COMMON_DEFAULT_ENABLED=false
+      - OTEL_INSTRUMENTATION_SERVLET_ENABLED=true
+      - OTEL_INSTRUMENTATION_TOMCAT_ENABLED=true
+      - OTEL_INSTRUMENTATION_SPRING_WEBMVC_ENABLED=true
+      - OTEL_INSTRUMENTATION_HTTP_URL_CONNECTION_ENABLED=true
+      - GO_SERVICE_URL=http://go-service:8082
+      - SERVER_PORT=8081
+    ports:
+      - "8081:8081"
+    depends_on:
+      - tempo
+      - go-service
+
+  # node-service: the UI entry point (BFF). It is the ONLY service whose
+  # root sampler is "always_on", so every trace that STARTS here is kept,
+  # and the decision propagates downstream to java + go.
+  node-service:
+    build: ./node-service
+    environment:
+      - OTEL_SERVICE_NAME=node-service
+      - OTEL_TRACES_SAMPLER=parentbased_always_on
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4318
+      - OTEL_BSP_SCHEDULE_DELAY=1000
+      - JAVA_SERVICE_URL=http://java-service:8081
+      - PORT=8083
+    ports:
+      - "8083:8083"
+    depends_on:
+      - tempo
+      - java-service
